@@ -2,7 +2,7 @@ Consulting Interview Coach
 
 An AI interview coach for people preparing for consulting recruiting. Four cooperating agents research a target firm, build a prep plan, run mock interviews and give scored feedback.
 
-Live demo: https://coach-vjlg5iz62q-uc.a.run.app
+Live link: https://coach-vjlg5iz62q-uc.a.run.app
 
 The demo is free to try but has daily usage limits. If it says the limit is reached, try again tomorrow. First load can take a few seconds while the app wakes up. Please don't enter personal or confidential information.
 
