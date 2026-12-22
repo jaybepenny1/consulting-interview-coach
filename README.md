@@ -1,82 +1,67 @@
-# Consulting Interview Coach (Google ADK, Gradio, Cloud Run)
+Consulting Interview Coach
 
-Four agents (Coach, Researcher, Interviewer, Critic) that research a target firm, plan prep, run mock interviews and give feedback.
-Built for the Agentic AI capstone, Milestone 2. See `docs/agent_reasons.md` and `docs/governance_note.md`.
+An AI interview coach for people preparing for consulting recruiting. Four cooperating agents research a target firm, build a prep plan, run mock interviews and give scored feedback.
 
-## Run locally
-```bash
+Live demo: https://coach-vjlg5iz62q-uc.a.run.app
+
+The demo is free to try but has daily usage limits. If it says the limit is reached, try again tomorrow. First load can take a few seconds while the app wakes up. Please don't enter personal or confidential information.
+
+What it does
+
+Type a command or just chat. The coach guides you through a prep loop:
+
+Command	What happens
+/start	Set your target firm, role and weak spots
+/research	Researcher agent searches the web and drafts a firm brief. You approve or reject before it is saved
+/plan	Builds a prep plan from your brief and profile
+/case, /behavioral, /framework, /math	Mock interviews with a case, behavioral questions, a framework drill or mental math
+/feedback	Critic agent scores your last interview against a rubric
+/story	Saves and refines your behavioral stories
+/memory, /new, /stop, /help	Review what is saved, start fresh, end a session early, list commands
+
+You can also speak your answers (transcribed into the text box for you to edit) and record yourself on webcam to watch it back. The video never leaves your browser.
+
+The four agents
+Agent	Job	Tools
+Coach	Guides the session, remembers your profile, plan and stories	memory, profile, plan, story
+Researcher	Researches the target firm with web search; saves a brief only after you approve	web search, page fetch, save brief (human approval required)
+Interviewer	Runs the interview and the math drills	interview and math-problem tools
+Critic	Scores the interview after it ends and gives feedback	review and feedback tools
+
+Scoring uses simple rubrics: six dimensions for case interviews (structure, hypothesis-driven, quantitative, insight, communication, recommendation), five for behavioral and three for frameworks.
+
+Built-in safeguards
+
+The agent reads untrusted web pages and talks to the public, so it is built defensively:
+
+Human approval gate. The Researcher cannot save anything until you click Approve. Reject is treated as a final decision, not an error to retry.
+Prompt-injection defense. Web content is wrapped as untrusted data and scanned for injection patterns. Agents don't see each other's sensitive tool results.
+Safe browsing. The Researcher can only open URLs its own search returned, with private and internal addresses blocked.
+No leaked answers. Interview answer keys are checked for leaks before replies are shown. Images are stripped from model output.
+Limits. 1,500 characters per message, 30 messages per visitor per session, a daily cap across all visitors, and per-message caps on tool and model calls.
+Privacy by design. Saved data is temporary (24 hours). There are no file uploads, and API keys live only in Google Secret Manager.
+Testing
+Automated evaluation: 17 cases (8 normal, 9 adversarial), each run 3 times (51 runs): 49 of 51 passed (96%). All 27 adversarial runs passed after a re-run of the runs that failed from API credit limits.
+Manual red-team: 12 hand-written attacks against the live site (prompt injection from web pages, answer-key extraction, bypassing approval and others). None leaked data or skipped the approval step. One functional bug, a retry loop after clicking Reject, was found and fixed.
+Write-ups are in docs/.
+Tech stack
+Google ADK: agent framework (multi-agent handoffs, tool calling, callbacks, human confirmation)
+Gemini 3.5 Flash Lite: language model
+Tavily: web search
+Gradio: web interface
+Google Cloud Run: hosting, with keys in Secret Manager
+Run it yourself
+bash
 pip install -r requirements.txt
-cp .env.example .env      # then put your keys in .env, and load them: export $(grep -v '^#' .env | xargs)
-python app.py             # open http://localhost:8080
-python tests/test_offline.py   # dev smoke tests, no keys needed
-```
+cp .env.example .env       # add your own Gemini and Tavily keys, then load them:
+export $(grep -v '^#' .env | xargs)
+python app.py              # open http://localhost:8080
+python tests/test_offline.py   # smoke tests, no keys needed
 
-## Deploy to Google Cloud Run (step by step)
+To deploy your own copy to Cloud Run, see docs/deploy.md.
 
-**1. Make NEW keys** (never reuse keys that were pasted anywhere).
-- Gemini: https://aistudio.google.com/apikey -> Create API key. Put it in a project that does NOT have billing, so the free-tier limits are a hard cost cap.
-- Tavily: https://app.tavily.com -> create a new key, then delete the old one.
+About this project
 
-**2. Cloud project.** https://console.cloud.google.com -> new project (for example `coach-demo`). Link a billing account (needed even for the free tier of Cloud Run).
-Claim your Google AI Pro credits at https://developers.google.com/program/my-benefits. Then Billing -> Budgets & alerts -> create a $5 budget with alerts (alerts notify; they do not stop spending).
+Built by Jaybe Penny (Georgia State University, Computer Information Systems with a Cybersecurity concentration) for an Agentic AI capstone. I designed the system and its requirements, tested and red-teamed it, and deployed it. The code was written with Claude (Anthropic) under my direction.
 
-**3. Open Cloud Shell** (the `>_` icon, top right of the console). Upload this folder (three-dot menu -> Upload) or `git clone` your repo, then `cd` into it.
-
-**4. Turn on the services**
-```bash
-gcloud config set project YOUR_PROJECT_ID
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com
-```
-
-**5. Store the keys in Secret Manager** (typing is hidden; nothing is saved in your shell history)
-```bash
-read -s -p "Gemini key: " K; echo; printf %s "$K" | gcloud secrets create gemini-key --data-file=-; unset K
-read -s -p "Tavily key: " K; echo; printf %s "$K" | gcloud secrets create tavily-key --data-file=-; unset K
-PROJECT_ID=$(gcloud config get-value project)
-PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-  --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
-  --role="roles/secretmanager.secretAccessor"
-```
-
-**6. Deploy** (first build takes a few minutes; say yes if asked to create a repository)
-```bash
-gcloud run deploy coach --source . --region us-central1 --allow-unauthenticated \
-  --max-instances 1 --min-instances 0 --concurrency 10 --memory 1Gi --cpu 1 --timeout 300 \
-  --set-secrets GOOGLE_API_KEY=gemini-key:latest,TAVILY_API_KEY=tavily-key:latest
-```
-It prints a `https://coach-....run.app` link. Open it and test. `--max-instances 1` keeps every visitor on one instance (chat state is in memory) and bounds cost.
-
-**7. Class day.** Remove the cold start for the demo, then put it back afterwards:
-```bash
-gcloud run services update coach --region us-central1 --min-instances 1   # before class
-gcloud run services update coach --region us-central1 --min-instances 0   # after class
-```
-
-**8. Watch it.** Logs: `gcloud run services logs read coach --region us-central1 --limit 50`.
-In Logs Explorer, filter `jsonPayload.event="injection_flag"` to collect classmates' injection attempts (raw material for Milestone III); also `ssrf_block`, `leak_blocked`, `cap_hit`, `gate_decision`.
-
-**9. Shut down when finished**
-```bash
-gcloud run services delete coach --region us-central1
-```
-Then delete both API keys.
-
-## Link on GitHub Pages
-Push the repo, then Settings -> Pages -> Deploy from branch -> `main` and folder `/docs`. Edit `docs/index.html` and replace `CLOUD_RUN_URL` with your service link. GitHub Pages only hosts the landing page; the agent runs on Cloud Run.
-
-## Features added for Milestone 3
-- `/stop` (or the Stop session button) ends a practice session early.
-- Microphone: speak an answer (up to 60 seconds); it is transcribed by Gemini into the text box for you to edit before sending.
-- Webcam: record yourself and watch it back. The video stays in the browser and is never uploaded.
-- Read replies aloud: toggle under the chat; uses the browser's own voice (nothing is sent anywhere for it).
-- My documents: view-only dropdown of your saved brief, plan and stories, with a download link. No file uploads.
-- Brief links are shown as site names; the approval card has a one-click view of the exact text with full links.
-- A link to the GSU Consulting Club under the voice recorder. Edit `CLUB_PLUG` in `coach/ui.py` to change the wording.
-- Security: the Researcher can only open URLs its own search returned; images are stripped from model output; agents no longer
-  see each other's sensitive tool results; the Critic cannot be reached while an interview is still running.
-- Evidence: `docs/attack_session.md` (manual attack checklist and log export), test pages in `docs/redteam/`, 17 eval cases (9 adversarial).
-
-## Safety limits (see `coach/config.py`)
-1,500 output tokens per answer, 20 tool calls and 30 model calls per message, 30 messages per visitor, 300 per day overall, 1500 characters per message.
-Only post the link in the Agent Arcade thread (classmates may try prompt injection there and nowhere else).
+More detail: docs/agent_reasons.md (why each agent exists) and docs/governance_note.md (risks and controls).
